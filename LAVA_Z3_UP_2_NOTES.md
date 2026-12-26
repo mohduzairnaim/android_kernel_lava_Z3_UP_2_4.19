@@ -1,5 +1,13 @@
 # LAVA Z3 UP 2 (`Z3_UP_2` / `k62v1_64_bsp` / `MT6765`) — Linux `4.19.325-cip132-st16` Port
 
+> **WARNING / PRECAUTIONS — DO NOT TOUCH (EXPERIMENTAL WIP / "IT'S A BOMB")**
+>
+> - **Do NOT flash this on a daily-driver phone.** This is an archived, unfinished experimental port — treat it like a live bomb if you don't have a working rollback.
+> - **Known risks:** unbootable system / black screen, broken or misaligned touch, broken Bluetooth/Wi-Fi/GPS/FM without matching kernel modules, untested camera/audio/fingerprint/charging/VoLTE on `v11`.
+> - **Project is currently PAUSED** — stock `4.19.127` is recommended for daily use.
+> - **If you ever test it in the future:** back up `boot_a` + `vbmeta_a` first, keep `stock_boot.img` ready for rollback, and use **SP Flash Tool → `Download Only`** (ONLY `boot_a` + `vbmeta_a`). **NEVER** use `Format All + Download`.
+> - **No warranty** — flash strictly at your own risk.
+
 **Status:** Paused at **`v11`** (compiled, 3-pass statically verified, **not yet flashed/tested on device**).  
 **Last Hardware-Tested Build:** **`v9`** (OrangeFox 11 crystal-clear display + live touch; Stock Android 11 reached `sys.boot_completed=1`, `mState=ON`, zero native tombstones, blocked only by the `ged_ge` `18 -> 16` ABI mismatch which is fixed in `v10`/`v11`).
 
