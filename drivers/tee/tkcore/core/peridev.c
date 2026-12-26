@@ -128,11 +128,7 @@ static struct clkmgr_handle *get_clkmgr_handle(uint32_t token)
 	return h;
 }
 
-#ifndef __nocfi
-#define __nocfi
-#endif
-
-int __nocfi tee_clkmgr_handle(uint32_t token, uint32_t op)
+int tee_clkmgr_handle(uint32_t token, uint32_t op)
 {
 	struct clkmgr_handle *ph, h;
 	void *fn;
@@ -152,7 +148,7 @@ int __nocfi tee_clkmgr_handle(uint32_t token, uint32_t op)
 	fn = (op & TEE_CLKMGR_OP_ENABLE) ? h.e : h.d;
 
 	if (fn == NULL)
-		return TEEC_ERROR_NOT_SUPPORTED;
+		TEEC_ERROR_NOT_SUPPORTED;
 
 	if (h.argnum == 0) {
 		((void (*)(void)) fn) ();

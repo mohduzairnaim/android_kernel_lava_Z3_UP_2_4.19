@@ -13,7 +13,7 @@
 
 obj-$(CONFIG_TRUSTKERNEL_TEE_SUPPORT) += tkcore.o
 
-M ?= $(srctree)/drivers/tee/tkcore
+M ?=$(srctree)/drivers/tee/tkcore
 
 ccflags-y += \
 	-I$(M)/include/linux \

@@ -24,7 +24,7 @@ config TRUSTKERNEL_TEE_FP_SUPPORT
 	bool "TrustKernel Trusted Execution Environment Finger Print Support"
 	depends on TRUSTKERNEL_TEE_SUPPORT
 	default y
-	help
+	---help---
 	  Enable TrustKernel TEE clock management mechanism.
 	  This feature allows TEE OS to manage clock already
 	  used by Linux.
@@ -34,8 +34,8 @@ config TRUSTKERNEL_TEE_FP_SUPPORT
 config TRUSTKERNEL_TEE_RPMB_SUPPORT
 	bool "TrustKernel Trusted Execution Environment RPMB Support"
 	depends on TRUSTKERNEL_TEE_SUPPORT
-	default n
-	help
+	default y
+	---help---
 	  Enable the access of Replay Protected Memory Block
 	  region for Trustkernel TEE.
 	  Say Y if you would like yo enable this feature.

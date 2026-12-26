@@ -6,7 +6,6 @@
 #include <linux/module.h>
 #include <linux/mutex.h>
 #include <linux/platform_device.h>
-//#include <linux/wakelock.h>
 #include <net/sock.h>
 #include <linux/of.h>
 #include <linux/of_irq.h>
@@ -14,11 +13,6 @@
 #include <linux/of_platform.h>
 
 /* MTK header */
-//#include "mt_spi.h"
-//#include "mt_spi_hal.h"
-//#include "mt_gpio.h"
-//#include "mach/gpio_const.h"
-
 #ifdef CONFIG_COMPAT
 #include <linux/compat.h>
 #endif
@@ -26,50 +20,35 @@
 #include <linux/ioctl.h>
 #include <linux/poll.h>
 #include <linux/workqueue.h>
-
 #include <linux/irq.h>
-
 #include <linux/spi/spi.h>
 #include <linux/spi/spidev.h>
-#if 1//def CONFIG_PM_WAKELOCKS
-#include <linux/pm_wakeup.h>
-#else
-#include <linux/wakelock.h>
-#endif
-//#include "fpsensor_wakelock.h"
-#include "fpsensor_spi_tee.h"
 
-#if defined(CHIPONE_COMPATIBLE_BEANPOD_V2_5_1)
-/**
-Maybe this path is changed by ODM. And you should modify makefile of chipone.
-**/
-#include "../../../misc/mediatek/teei/V1.0/tz_vfs/fp_vendor.h" 
-#elif defined(CHIPONE_COMPATIBLE_BEANPOD_V2_8_0)
-/**
-Maybe following paths are changed by ODM. And you should modify makefile of chipone.
-chipone_vendor_uuid must be same to TA name.
-**/
-#include <teei_fp.h>
-#include <tee_client_api.h>
-static struct TEEC_UUID chipone_vendor_uuid = { 0x7778c03f, 0xc30c, 0x4dd0,
-	{0xa3, 0x19, 0xea, 0x29, 0x64, 0x3d, 0x4d, 0x4c }};
+
+#if defined(USE_PLATFORM_BUS)
+#include <linux/platform_device.h>
+#endif
+#include "fpsensor_wakelock.h"
+#include "fpsensor_spi_tee.h"
+#include "fpsensor_spi_mt65xx.h"
+#ifdef CONFIG_MTK_CLKMGR
+#include "mach/mt_clkmgr.h"
+#else
+#include <linux/clk.h>
+#endif
+
+#define FPSENSOR_PROC_INFO
+#ifdef FPSENSOR_PROC_INFO
+#include <linux/proc_fs.h>
 #endif
 
 #define FPSENSOR_SPI_VERSION              "fpsensor_spi_tee_mtk_v1.23.1"
 #define FP_NOTIFY                         0
-/*
-#if 1//def CONFIG_PM_WAKELOCKS
-struct wakeup_source *fpsensor_timeout_wakelock;
-#else
-struct wake_lock fpsensor_timeout_wakelock;
-#endif
-*/
+
 /* global variables */
 static fpsensor_data_t *g_fpsensor = NULL;
-volatile static int fpsensor_balance_spi_clk = 0;
-extern void mt_spi_enable_master_clk(struct spi_device *spidev);
-extern void mt_spi_disable_master_clk(struct spi_device *spidev);
-
+uint32_t g_cmd_sn = 0;
+static struct spi_device *g_spi = NULL;
 /* -------------------------------------------------------------------- */
 /* fingerprint chip hardware configuration                              */
 /* -------------------------------------------------------------------- */
@@ -93,7 +72,7 @@ static int fpsensor_irq_gpio_cfg(fpsensor_data_t *fpsensor)
 
     spidev_gpio_as_int(fpsensor);
 
-    node = of_find_compatible_node(NULL, NULL, "mediatek,icnfpsensor");
+    node = of_find_compatible_node(NULL, NULL, "mediatek,fingerprint");
     if ( node) {
         of_property_read_u32_array( node, "debounce", ints, ARRAY_SIZE(ints));
         // gpio_request(ints[0], "fpsensor-irq");
@@ -149,31 +128,41 @@ int fpsensor_gpio_read(int gpio)
 int fpsensor_spidev_dts_init(fpsensor_data_t *fpsensor)
 {
     struct device_node *node = NULL;
+    struct platform_device *pdev = NULL;
     int ret = 0;
     fpsensor_debug(DEBUG_LOG, "%s\n", __func__);
-
-    node = of_find_compatible_node(NULL, NULL, "mediatek,icnfpsensor");
+    node = of_find_compatible_node(NULL, NULL, "mediatek,fingerprint");
     if (node) {
-      
-        fpsensor->eint_as_int = pinctrl_lookup_state(fpsensor->pinctrl1, "finger_eint");
+        pdev = of_find_device_by_node(node);
+        if(pdev) {
+            fpsensor->pinctrl1 = devm_pinctrl_get(&pdev->dev);
+            if (IS_ERR(fpsensor->pinctrl1)) {
+                ret = PTR_ERR(fpsensor->pinctrl1);
+                fpsensor_debug(ERR_LOG,"fpsensor Cannot find fp pinctrl1.\n");
+                return ret;
+            }
+        } else {
+            fpsensor_debug(ERR_LOG,"fpsensor Cannot find device.\n");
+            return -ENODEV;
+        }
+        fpsensor->eint_as_int = pinctrl_lookup_state(fpsensor->pinctrl1, "fpsensor_eint_as_int");
         if (IS_ERR(fpsensor->eint_as_int)) {
             ret = PTR_ERR(fpsensor->eint_as_int);
             fpsensor_debug(ERR_LOG, "fpsensor Cannot find fp pinctrl eint_as_int!\n");
             return ret;
         }
-        fpsensor->fp_rst_low = pinctrl_lookup_state(fpsensor->pinctrl1, "finger_rst_low");
+        fpsensor->fp_rst_low = pinctrl_lookup_state(fpsensor->pinctrl1, "fpsensor_finger_rst_low");
         if (IS_ERR(fpsensor->fp_rst_low)) {
             ret = PTR_ERR(fpsensor->fp_rst_low);
             fpsensor_debug(ERR_LOG,"fpsensor Cannot find fp pinctrl fp_rst_low!\n");
             return ret;
         }
-        fpsensor->fp_rst_high = pinctrl_lookup_state(fpsensor->pinctrl1, "finger_rst_high");
+        fpsensor->fp_rst_high = pinctrl_lookup_state(fpsensor->pinctrl1, "fpsensor_finger_rst_high");
         if (IS_ERR(fpsensor->fp_rst_high)) {
             ret = PTR_ERR(fpsensor->fp_rst_high);
             fpsensor_debug(ERR_LOG, "fpsensor Cannot find fp pinctrl fp_rst_high!\n");
             return ret;
         }
-#if 0
 
         fpsensor->fp_cs_low = pinctrl_lookup_state(fpsensor->pinctrl1, "fpsensor_spi_cs_low");
         if (IS_ERR(fpsensor->fp_cs_low)) {
@@ -207,7 +196,6 @@ int fpsensor_spidev_dts_init(fpsensor_data_t *fpsensor)
         fpsensor_gpio_output_dts(FPSENSOR_SPI_MI_PIN, 0);
         fpsensor_gpio_output_dts(FPSENSOR_SPI_CK_PIN, 0);
         fpsensor_gpio_output_dts(FPSENSOR_SPI_CS_PIN, 0);
-#endif
     } else {
         fpsensor_debug(ERR_LOG,"fpsensor Cannot find node!\n");
         return -ENODEV;
@@ -233,24 +221,15 @@ static void fpsensor_hw_reset(int delay)
     return;
 }
 
+extern void mt_spi_enable_master_clk(struct spi_device *spidev);
+extern void mt_spi_disable_master_clk(struct spi_device *spidev);
+
 static void fpsensor_spi_clk_enable(u8 bonoff)
 {
-#if defined(USE_SPI_BUS)
-    if (bonoff == 0 &&(fpsensor_balance_spi_clk == 1)) {
-        mt_spi_disable_master_clk(g_fpsensor->spi);
-		fpsensor_balance_spi_clk = 0;
-    }
-	else if(bonoff == 1&& (fpsensor_balance_spi_clk == 0)) {
-		mt_spi_enable_master_clk(g_fpsensor->spi);
-		fpsensor_balance_spi_clk = 1;
-    }
-#elif defined(USE_PLATFORM_BUS)
-    if (bonoff == 0) {
-        //enable_clock(MT_CG_PERI_SPI0, "spi");
-    } else {
-        //disable_clock(MT_CG_PERI_SPI0, "spi");
-    }
-#endif
+	if(bonoff)
+		mt_spi_enable_master_clk(g_spi);
+	else
+		mt_spi_disable_master_clk(g_spi);
 }
 
 static void setRcvIRQ(int val)
@@ -304,14 +283,9 @@ static irqreturn_t fpsensor_irq(int irq, void *handle)
 
     /* Make sure 'wakeup_enabled' is updated before using it
     ** since this is interrupt context (other thread...) */
+    fpsensor_debug(INFO_LOG, " fpsensor_irq fired!\n");
     smp_rmb();
-/*	
-#if 1//def CONFIG_PM_WAKELOCKS
-	__pm_wakeup_event(fpsensor_timeout_wakelock, jiffies_to_msecs(1*HZ));
-#else
-	wake_lock_timeout(&fpsensor_timeout_wakelock,1*HZ);
-#endif
-*/
+    wake_lock_timeout(&fpsensor_dev->ttw_wl, msecs_to_jiffies(1000));
     setRcvIRQ(1);
     wake_up_interruptible(&fpsensor_dev->wq_irq_return);
 
@@ -344,8 +318,11 @@ static long fpsensor_ioctl(struct file *filp, unsigned int cmd, unsigned long ar
     switch (cmd) {
     case FPSENSOR_IOC_INIT:
         fpsensor_debug(INFO_LOG, "%s: fpsensor init started======\n", __func__);
+        retval = fpsensor_spidev_dts_init(fpsensor_dev);
+        if (retval) {
+            break;
+        }
         if(fpsensor_irq_gpio_cfg(fpsensor_dev) != 0) {
-        	  retval = -1;
             break;
         }
         //regist irq
@@ -359,10 +336,7 @@ static long fpsensor_ioctl(struct file *filp, unsigned int cmd, unsigned long ar
             break;
         }
         enable_irq_wake(g_fpsensor->irq);
-	//	fpsensor_balance_spi_clk = 0;
         fpsensor_dev->device_available = 1;
-        // fix Unbalanced enable for IRQ, disable irq at first
-        fpsensor_dev->irq_enabled = 1;
         fpsensor_disable_irq(fpsensor_dev);
         fpsensor_debug(INFO_LOG, "%s: fpsensor init finished======\n", __func__);
         break;
@@ -393,7 +367,7 @@ static long fpsensor_ioctl(struct file *filp, unsigned int cmd, unsigned long ar
         break;
     case FPSENSOR_IOC_GET_INT_VAL:
         val = gpio_get_value(fpsensor_dev->irq_gpio);
-        if (copy_to_user((void __user *)arg, (void *)&val, sizeof(uint32_t))) {
+        if (copy_to_user((void __user *)arg, (void *)&val, sizeof(unsigned int))) {
             fpsensor_debug(ERR_LOG, "Failed to copy data to user\n");
             retval = -EFAULT;
             break;
@@ -415,39 +389,17 @@ static long fpsensor_ioctl(struct file *filp, unsigned int cmd, unsigned long ar
         fpsensor_debug(INFO_LOG, "%s: FPSENSOR_IOC_DISABLE_POWER ======\n", __func__);
         break;
     case FPSENSOR_IOC_REMOVE:
-	
-		if(fpsensor_dev->pinctrl1 != NULL){
-			devm_pinctrl_put(fpsensor_dev->pinctrl1);
-			fpsensor_dev->pinctrl1 = NULL;
-		}
         fpsensor_disable_irq(fpsensor_dev);
         if (fpsensor_dev->irq) {
             free_irq(fpsensor_dev->irq, fpsensor_dev);
             fpsensor_dev->irq_enabled = 0;
         }
-		if(gpio_is_valid(fpsensor_dev->irq_gpio))
-		{
-			gpio_free(fpsensor_dev->irq_gpio);
-		}		
         fpsensor_dev->device_available = 0;
         fpsensor_dev_cleanup(fpsensor_dev);
 #if FP_NOTIFY
         fb_unregister_client(&fpsensor_dev->notifier);
 #endif
         fpsensor_dev->free_flag = 1;
-/*
-#if 1//def CONFIG_PM_WAKELOCKS
-	 fpsensor_debug(INFO_LOG, "%s wakeup_source_destroy 33333\n", __func__);
-	 wakeup_source_destroy(fpsensor_timeout_wakelock);
-#else	
-    wake_lock_destroy(fpsensor_timeout_wakelock);	
-    //wake_lock_destroy(&fpsensor_dev->ttw_wl);
-#endif
-*/
-		if(fpsensor_dev!=NULL){
-			//kfree(fpsensor_dev);
-			//fpsensor_dev = NULL;
-		}
         fpsensor_debug(INFO_LOG, "%s remove finished\n", __func__);
         break;
     case FPSENSOR_IOC_CANCEL_WAIT:
@@ -459,7 +411,7 @@ static long fpsensor_ioctl(struct file *filp, unsigned int cmd, unsigned long ar
     case FPSENSOR_IOC_GET_FP_STATUS :
         val = fpsensor_dev->fb_status;
         fpsensor_debug(INFO_LOG, "%s: FPSENSOR_IOC_GET_FP_STATUS  %d \n",__func__, fpsensor_dev->fb_status);
-        if (copy_to_user((void __user *)arg, (void *)&val, sizeof(uint32_t))) {
+        if (copy_to_user((void __user *)arg, (void *)&val, sizeof(unsigned int))) {
             fpsensor_debug(ERR_LOG, "Failed to copy data to user\n");
             retval = -EFAULT;
             break;
@@ -468,23 +420,21 @@ static long fpsensor_ioctl(struct file *filp, unsigned int cmd, unsigned long ar
         break;
 #endif
     case FPSENSOR_IOC_ENABLE_REPORT_BLANKON:
-        if (copy_from_user(&val, (void __user *)arg, sizeof(uint32_t))) {
+        if (copy_from_user(&val, (void __user *)arg, 4)) {
             retval = -EFAULT;
             break;
         }
         fpsensor_dev->enable_report_blankon = val;
-        fpsensor_debug(INFO_LOG, "%s: FPSENSOR_IOC_ENABLE_REPORT_BLANKON: %d\n", __func__, val);
         break;
     case FPSENSOR_IOC_UPDATE_DRIVER_SN:
-        if (copy_from_user(&g_cmd_sn, (void __user *)arg, sizeof(uint32_t))) {
+        if (copy_from_user(&g_cmd_sn, (unsigned int *)arg, sizeof(unsigned int))) {
             fpsensor_debug(ERR_LOG, "Failed to copy g_cmd_sn from user to kernel\n");
             retval = -EFAULT;
             break;
         }
-        //fpsensor_debug(INFO_LOG, "%s: FPSENSOR_IOC_UPDATE_DRIVER_SN: %d\n", __func__, g_cmd_sn);
         break;
     default:
-        fpsensor_debug(ERR_LOG, "fpsensor doesn't support this command(0x%x)\n", cmd);
+        fpsensor_debug(ERR_LOG, "fpsensor doesn't support this command(%d)\n", cmd);
         break;
     }
 
@@ -691,189 +641,24 @@ static int fpsensor_fb_notifier_callback(struct notifier_block* self, unsigned l
 }
 #endif
 
-#if defined(CHIPONE_COMPATIBLE_BEANPOD_V2_5_1) || defined(CHIPONE_COMPATIBLE_BEANPOD_V2_8_0)
-#if 0
-// There is not mt_chip_conf struct in MTK6739.
-struct mt_chip_conf fpsensor_spi_conf_mt65xx = {
-    .setuptime = 15,
-    .holdtime = 15,
-    .high_time = 21, //for mt6582, 104000khz/(4+4) = 130000khz
-    .low_time = 21,
-    .cs_idletime = 20,
-    .ulthgh_thrsh = 0,
-
-    .cpol = 0,
-    .cpha = 0,
-
-    .rx_mlsb = 1,
-    .tx_mlsb = 1,
-
-    .tx_endian = 0,
-    .rx_endian = 0,
-
-    .com_mod = FIFO_TRANSFER,
-    .pause = 1,
-    .finish_intr = 1,
-    .deassert = 0,
-    .ulthigh = 0,
-    .tckdly = 0,
+#ifdef FPSENSOR_PROC_INFO
+static int fpsensor_info_read(struct seq_file *m, void *v)
+{
+	seq_printf(m, "%s\n", "HEDAYUAN:ICNF7332AL");
+	return 0;
 };
-#endif
 
-typedef enum {
-    SPEED_500KHZ = 500,
-    SPEED_1MHZ = 1000,
-    SPEED_2MHZ = 2000,
-    SPEED_3MHZ = 3000,
-    SPEED_4MHZ = 4000,
-    SPEED_6MHZ = 6000,
-    SPEED_8MHZ = 8000,
-    SPEED_KEEP,
-    SPEED_UNSUPPORTED
-} SPI_SPEED;
-
-void fpsensor_spi_set_mode(struct spi_device *spi, SPI_SPEED speed, int flag)
+static int fpsensor_info_open(struct inode *inode, struct file *file)
 {
-#if 0
-    struct mt_chip_conf *mcc = &fpsensor_spi_conf_mt65xx;
-    if (flag == 0) {
-        mcc->com_mod = FIFO_TRANSFER;
-    } else {
-        mcc->com_mod = DMA_TRANSFER;
-    }
+	return single_open(file, fpsensor_info_read, NULL);
+};
 
-    switch (speed) {
-    case SPEED_500KHZ:
-        mcc->high_time = 120;
-        mcc->low_time = 120;
-        break;
-    case SPEED_1MHZ:
-        mcc->high_time = 60;
-        mcc->low_time = 60;
-        break;
-    case SPEED_2MHZ:
-        mcc->high_time = 30;
-        mcc->low_time = 30;
-        break;
-    case SPEED_3MHZ:
-        mcc->high_time = 20;
-        mcc->low_time = 20;
-        break;
-    case SPEED_4MHZ:
-        mcc->high_time = 15;
-        mcc->low_time = 15;
-        break;
-    case SPEED_6MHZ:
-        mcc->high_time = 10;
-        mcc->low_time = 10;
-        break;
-    case SPEED_8MHZ:
-        mcc->high_time = 8;
-        mcc->low_time = 8;
-        break;
-    case SPEED_KEEP:
-    case SPEED_UNSUPPORTED:
-        break;
-    }
-#endif
-    if (spi_setup(spi) < 0) {
-        fpsensor_debug(ERR_LOG, "fpsensor:Failed to set spi.\n");
-    }
-}
+static const struct file_operations fpsensor_proc_info_fops = {
+        .owner = THIS_MODULE,
+        .read = seq_read,
+        .open = fpsensor_info_open,
+};
 
-/* -------------------------------------------------------------------- */
-int fpsensor_spi_setup(fpsensor_data_t *fpsensor)
-{
-    int error = 0;
-
-    FUNC_ENTRY();
-    fpsensor->spi->mode = SPI_MODE_0;
-    fpsensor->spi->bits_per_word = 8;
-    //fpsensor->spi->chip_select = 0;
-    //fpsensor->spi->controller_data = (void *)&fpsensor_spi_conf_mt65xx;
-    spi_setup(fpsensor->spi);
-    if (error) {
-        fpsensor_debug(ERR_LOG, "spi_setup failed\n");
-        goto out_err;
-    }
-    fpsensor_spi_set_mode(fpsensor->spi, fpsensor->spi_freq_khz, 0);
-
-out_err:
-    FUNC_EXIT() ;
-    return error;
-}
-
-int fpsensor_spi_send_recv(fpsensor_data_t *fpsensor, size_t len , u8 *tx_buffer, u8 *rx_buffer)
-{
-    struct spi_message msg;
-    struct spi_transfer cmd = {
-        .cs_change = 0,
-        .delay_usecs = 0,
-        .speed_hz = (u32)fpsensor->spi_freq_khz * 1000u,
-        .tx_buf = tx_buffer,
-        .rx_buf = rx_buffer,
-        .len    = len,
-        .tx_dma = 0,
-        .rx_dma = 0,
-        .bits_per_word = 0,
-    };
-    int error = 0 ;
-    FUNC_ENTRY();
-#if FPSENSOR_MANUAL_CS
-    fpsensor_gpio_wirte(FPSENSOR_SPI_CS_PIN, 0);
-#endif
-    fpsensor_spi_set_mode(fpsensor->spi, (u32)fpsensor->spi_freq_khz, 0);
-    spi_message_init(&msg);
-    spi_message_add_tail(&cmd,  &msg);
-    spi_sync(fpsensor->spi, &msg);
-    if (error) {
-        fpsensor_debug(ERR_LOG, "spi_sync failed.\n");
-    }
-    fpsensor_debug(DEBUG_LOG, "tx_len : %d \n", (int)len);
-    fpsensor_debug(DEBUG_LOG, "tx_buf : %x  %x  %x  %x  %x  %x\n",
-                   (len > 0) ? tx_buffer[0] : 0,
-                   (len > 1) ? tx_buffer[1] : 0,
-                   (len > 2) ? tx_buffer[2] : 0,
-                   (len > 3) ? tx_buffer[3] : 0,
-                   (len > 4) ? tx_buffer[4] : 0,
-                   (len > 5) ? tx_buffer[5] : 0);
-    fpsensor_debug(DEBUG_LOG, "rx_buf : %x  %x  %x  %x  %x  %x\n",
-                   (len > 0) ? rx_buffer[0] : 0,
-                   (len > 1) ? rx_buffer[1] : 0,
-                   (len > 2) ? rx_buffer[2] : 0,
-                   (len > 3) ? rx_buffer[3] : 0,
-                   (len > 4) ? rx_buffer[4] : 0,
-                   (len > 5) ? rx_buffer[5] : 0);
-#if FPSENSOR_MANUAL_CS
-    fpsensor_gpio_wirte(FPSENSOR_SPI_CS_PIN, 1);
-#endif
-    FUNC_EXIT() ;
-    return error;
-}
-
-extern void fingerprint_set_name(char* name);
-int fpsensor_check_HWID(fpsensor_data_t *fpsensor)
-{
-    unsigned int hwid = 0;
-    unsigned char  tx[4] = {0};
-    unsigned char  rx[4] = {0};
-    int match = 0;
-    tx[0] = 0x08;
-    tx[1] = 0x55;
-    fpsensor_spi_send_recv(fpsensor, 2, tx, rx);
-
-    tx[0] = 0x00;
-    rx[1] = 0x00;
-    rx[2] = 0x00;
-    fpsensor_spi_send_recv(fpsensor, 3, tx, rx);
-    hwid = ((rx[1] << 8) | (rx[2]));
-    fpsensor_debug(ERR_LOG,"HWID 0x%x .\n",hwid);
-    if ((hwid == 0x7332) || (hwid == 0x7153) || (hwid == 0x7230) ||(hwid == 0x7222)||(hwid == 0x7312)) {
-        match = 1;
-		//fingerprint_set_name("fpsensor_tee");
-    }
-    return match;
-}
 #endif
 
 #if defined(USE_SPI_BUS)
@@ -884,15 +669,12 @@ static int fpsensor_probe(struct platform_device *spi)
 {
     int status = 0;
     fpsensor_data_t *fpsensor_dev = NULL;
-#if defined(CHIPONE_COMPATIBLE_BEANPOD_V2_5_1)
-	char fp_name[]="fp_server_chipone";
-	uint8_t len_name = sizeof(fp_name)/sizeof(char);
-	int id_match = 0,count = 0,error = 0;
-#elif defined(CHIPONE_COMPATIBLE_BEANPOD_V2_8_0)
-	int id_match = 0,count = 0;
-#endif
 
     FUNC_ENTRY();
+
+#if defined(USE_SPI_BUS)
+	g_spi = spi;
+#endif
 
     /* Allocate driver data */
     fpsensor_dev = kzalloc(sizeof(*fpsensor_dev), GFP_KERNEL);
@@ -911,83 +693,15 @@ static int fpsensor_probe(struct platform_device *spi)
     fpsensor_dev->irq_gpio          = 0;
     fpsensor_dev->irq_enabled       = 0;
     fpsensor_dev->free_flag         = 0;
-	
-    spi->dev.of_node = of_find_compatible_node(NULL, NULL, "mediatek,icnfpsensor");
-    fpsensor_dev->pinctrl1 = devm_pinctrl_get(&spi->dev);
-    if (IS_ERR(fpsensor_dev->pinctrl1)) {
-        status = PTR_ERR(fpsensor_dev->pinctrl1);
-        fpsensor_debug(ERR_LOG, "fpsensor Cannot find fp pinctrl1.\n");
-        goto release_drv_data;
-    }
-	fpsensor_spidev_dts_init(fpsensor_dev);
-
-#if defined(CHIPONE_COMPATIBLE_BEANPOD_V2_5_1)
-    fpsensor_dev->spi_freq_khz = 6000u;
-    fpsensor_spi_clk_enable(1);
-	fpsensor_spi_setup(fpsensor_dev);
-    error = get_fp_spi_enable();
-    if(error == 1){
-        fpsensor_hw_reset(1250);
-        for(count = 0; count < 5;count++ ){
-            id_match = fpsensor_check_HWID(fpsensor_dev);
-            if(1 == id_match)
-                break;
-            udelay(300);    
-        }
-        if (0 == id_match) {
-            fpsensor_debug(ERR_LOG, "fpsensor faild to get chip id in linux driver.\n");
-            fpsensor_spi_clk_enable(0);
-            goto release_drv_data;
-        }
-        
-        fpsensor_debug(DEBUG_LOG,"fpsensor succeeded in matching chip id in linux driver --FP_VENDOR_CHIPONE--.\n");
-        //set_fp_vendor(FP_VENDOR_CHIPONE);    
-         set_fp_ta_name(fp_name,len_name);
-    } 
-	else {
-        fpsensor_debug(ERR_LOG, "fpsensor failed to get_fp_spi_enable from beanpod.\n");
-        fpsensor_spi_clk_enable(0);
-        goto release_drv_data;  
-    }
-    fpsensor_spi_clk_enable(0);
-#elif defined(CHIPONE_COMPATIBLE_BEANPOD_V2_8_0)
-	fpsensor_dev->spi_freq_khz = 6000u;
-    fpsensor_spi_clk_enable(1);
-    fpsensor_spi_setup(fpsensor_dev);
-	fpsensor_hw_reset(1250);
-	for(count = 0; count < 5;count++ ){
-		id_match = fpsensor_check_HWID(fpsensor_dev);
-		if(1 == id_match)
-			break;
-		udelay(300);	
-	}
-	if (0 == id_match) {
-		fpsensor_debug(ERR_LOG, "fpsensor faild to get chip id in linux driver.\n");
-        fpsensor_spi_clk_enable(0);
-		goto release_drv_data;
-	}
-		
-	memcpy(&uuid_fp , &chipone_vendor_uuid , sizeof(struct TEEC_UUID));
-	fpsensor_debug(DEBUG_LOG,"fpsensor succeeded in matching chip id in linux driver --FP_VENDOR_CHIPONE--.\n");
-	fpsensor_spi_clk_enable(0);
-#endif
-
     /* setup a char device for fpsensor */
     status = fpsensor_dev_setup(fpsensor_dev);
     if (status) {
         fpsensor_debug(ERR_LOG, "fpsensor setup char device failed, %d", status);
         goto release_drv_data;
     }
-
     fpsensor_spi_clk_enable(1);
     init_waitqueue_head(&fpsensor_dev->wq_irq_return);
-/*
-#if 1//def CONFIG_PM_WAKELOCKS
-		fpsensor_timeout_wakelock=wakeup_source_register(NULL, "fpsensor_ttw_wl");
-#else
-    wake_lock_init(fpsensor_timeout_wakelock, WAKE_LOCK_SUSPEND, "fpsensor_ttw_wl");
-#endif	
-*/
+    wake_lock_init(&fpsensor_dev->spi->dev,&g_fpsensor->ttw_wl, WAKE_LOCK_SUSPEND, "fpsensor_ttw_wl");
     fpsensor_dev->device_available = 1;
 #if FP_NOTIFY
     fpsensor_dev->notifier.notifier_call = fpsensor_fb_notifier_callback;
@@ -998,18 +712,14 @@ static int fpsensor_probe(struct platform_device *spi)
     goto out;
 
 release_drv_data:
-	if(fpsensor_dev!=NULL){
-	    kfree(fpsensor_dev);
-	    fpsensor_dev = NULL;
-	}
-  if(fpsensor_dev->pinctrl1 != NULL){
-      devm_pinctrl_put(fpsensor_dev->pinctrl1);
-      fpsensor_dev->pinctrl1 = NULL;
-  }
-  fpsensor_debug(DEBUG_LOG,"fpsensor goto release_drv_data in driver\n");
-
+    kfree(fpsensor_dev);
+    fpsensor_dev = NULL;
 out:
     FUNC_EXIT();
+
+#ifdef FPSENSOR_PROC_INFO
+	proc_create("fpsensor_info", 0664, NULL, &fpsensor_proc_info_fops);
+#endif
     return status;
 }
 
@@ -1029,42 +739,21 @@ static int fpsensor_remove(struct platform_device *spi)
     fb_unregister_client(&fpsensor_dev->notifier);
 #endif
     fpsensor_dev_cleanup(fpsensor_dev);
-/*
-#if 1//def CONFIG_PM_WAKELOCKS
-	 wakeup_source_destroy(fpsensor_timeout_wakelock);
-#else	
-    wake_lock_destroy(fpsensor_timeout_wakelock);	
-#endif
-*/
-	if(fpsensor_dev!=NULL){
-		//kfree(fpsensor_dev);
-		//fpsensor_dev = NULL;
-		//g_fpsensor = NULL;
-	}
+    wake_lock_destroy(&fpsensor_dev->ttw_wl);
+    kfree(fpsensor_dev);
+    g_fpsensor = NULL;
+
     FUNC_EXIT();
     return 0;
 }
 
 #ifdef CONFIG_OF
 static struct of_device_id fpsensor_of_match[] = {
-    { .compatible = "mediatek,icn7152l_finger", },
+    { .compatible = "leadcore,leadcore-fp", },
+    { .compatible = "mediatek,fingerprint", },
     {}
 };
 MODULE_DEVICE_TABLE(of, fpsensor_of_match);
-#endif
-
-#if defined(FPSENSOR_SPI_BUS_DYNAMIC)
-static struct spi_board_info spi_board_devs[] __initdata = {
-    [0] = {
-        .modalias = FPSENSOR_DEV_NAME,
-        .bus_num = 0,
-        .chip_select = 0,
-        .mode = SPI_MODE_0,
-//		#ifndef CONFIG_SPI_MT65XX
-//        .controller_data = &fpsensor_spi_conf_mt65xx, //&spi_conf
-//	    #endif
-    },
-};
 #endif
 
 #if defined(USE_SPI_BUS)
@@ -1092,16 +781,12 @@ static struct platform_driver fpsensor_plat_driver = {
     },
     .probe = fpsensor_probe,
     .remove = fpsensor_remove,
-
 };
 #endif
 
 static int __init fpsensor_init(void)
 {
     int status;
-#if defined(FPSENSOR_SPI_BUS_DYNAMIC)
-	spi_register_board_info(spi_board_devs, ARRAY_SIZE(spi_board_devs));
-#endif
 #if defined(USE_PLATFORM_BUS)
     status = platform_driver_register(&fpsensor_plat_driver);
 #elif defined(USE_SPI_BUS)
@@ -1110,7 +795,6 @@ static int __init fpsensor_init(void)
     if (status < 0) {
         fpsensor_debug(ERR_LOG, "%s, Failed to register TEE driver.\n", __func__);
     }
-
     return status;
 }
 module_init(fpsensor_init);

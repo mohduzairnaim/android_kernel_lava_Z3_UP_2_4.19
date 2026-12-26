@@ -289,10 +289,28 @@ static long ged_dispatch(struct file *pFile,
 			VALIDATE_ARG(QUERY_DVFS_FREQ_PRED);
 			ret = ged_bridge_query_dvfs_freq_pred(pvIn, pvOut);
 			break;
-		case GED_BRIDGE_COMMAND_QUERY_GPU_DVFS_INFO:
-			VALIDATE_ARG(QUERY_GPU_DVFS_INFO);
-			ret = ged_bridge_query_gpu_dvfs_info(pvIn, pvOut);
+		case GED_BRIDGE_COMMAND_QUERY_GPU_DVFS_INFO: {
+			struct GED_BRIDGE_IN_QUERY_GPU_DVFS_INFO in_full;
+			struct GED_BRIDGE_OUT_QUERY_GPU_DVFS_INFO out_full;
+			size_t copy_in = min_t(size_t, sizeof(in_full),
+				psBridgePackageKM->i32InBufferSize);
+			size_t copy_out = min_t(size_t, sizeof(out_full),
+				psBridgePackageKM->i32OutBufferSize);
+
+			if (psBridgePackageKM->i32InBufferSize < (int32_t)(sizeof(int32_t) * 2) ||
+				psBridgePackageKM->i32OutBufferSize < (int32_t)(sizeof(int32_t) * 6)) {
+				GED_LOGE("QUERY_GPU_DVFS_INFO bad io_size: %d/%d\n",
+					psBridgePackageKM->i32InBufferSize,
+					psBridgePackageKM->i32OutBufferSize);
+				goto dispatch_exit;
+			}
+			memset(&in_full, 0, sizeof(in_full));
+			memset(&out_full, 0, sizeof(out_full));
+			memcpy(&in_full, pvIn, copy_in);
+			ret = ged_bridge_query_gpu_dvfs_info(&in_full, &out_full);
+			memcpy(pvOut, &out_full, copy_out);
 			break;
+		}
 		case GED_BRIDGE_COMMAND_GE_ALLOC:
 			VALIDATE_ARG(GE_ALLOC);
 			ret = ged_bridge_ge_alloc(pvIn, pvOut);

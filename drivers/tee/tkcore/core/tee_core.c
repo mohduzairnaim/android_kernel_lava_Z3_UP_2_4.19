@@ -259,11 +259,8 @@ static int tee_ctx_open(struct inode *inode, struct file *filp)
 
 	tee = container_of(filp->private_data, struct tee, miscdev);
 
-	if (WARN_ON(!tee))
-		return -1;
-
-	if (WARN_ON(tee->miscdev.minor != iminor(inode)))
-		return -1;
+	WARN_ON(!tee);
+	WARN_ON(tee->miscdev.minor != iminor(inode));
 
 	ret = tee_supp_open(tee);
 	if (ret)
@@ -306,6 +303,7 @@ static int tee_do_create_session(struct tee_context *ctx,
 
 	tee = ctx->tee;
 	WARN_ON(!ctx->usr_client);
+
 
 	if (copy_from_user(&k_cmd, (void *)u_cmd, sizeof(struct tee_cmd_io))) {
 		pr_err("create_session: copy_from_user failed\n");
@@ -795,6 +793,7 @@ struct tee *tee_core_alloc(struct device *dev, char *name, int id,
 
 	tee->state = TEE_OFFLINE;
 	tee->shm_flags = TEEC_MEM_INPUT | TEEC_MEM_OUTPUT | TEEC_MEM_NONSECURE;
+	tee->test = 0;
 
 	if ((tee_supp_init(tee))) {
 		devm_kfree(dev, tee);

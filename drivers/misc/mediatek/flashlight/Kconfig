@@ -213,3 +213,11 @@ config MTK_FLASHLIGHT_OCP81375
 	  Select this only if your board has this IC.
 
 	  Say M here if you want to compile this driver as a module.
+
+config MTK_FLASHLIGHT_AW3641E
+	tristate "Mediatek flashlight aw3641e gpio driver"
+	depends on MTK_FLASHLIGHT
+	default n
+	help
+	  This is flashlight aw3641e gpio driver for camera.
+	  Say Y here if your board uses AW3641E flashlight driver.

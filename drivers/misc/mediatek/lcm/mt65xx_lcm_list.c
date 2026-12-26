@@ -1307,6 +1307,19 @@ struct LCM_DRIVER *lcm_driver_list[] = {
 #if defined(ILI9882_6735_DSI_YK6XX)
         &ili9882_6735_dsi_lcm_drv_yk6xx,
 #endif
+
+#if defined(ILI9882H_720X1600_INCELL)
+	&ili9882h_720x1600_incell_drv,
+#endif
+#if defined(FT8006_720X1600_INCELL_PD6511)
+	&ft8006_720x1600_incell_pd6511_drv,
+#endif
+#if defined(NT36525B_720X1600_INCELL)
+	&nt36525b_720x1600_incell_drv,
+#endif
+#if defined(NT36525B_720X1600_SC_INCELL)
+	&nt36525b_720x1600_sc_incell_drv,
+#endif
 };
 
 unsigned char lcm_name_list[][128] = {

@@ -891,4 +891,8 @@ source "drivers/power/supply/mediatek/battery/Kconfig"
 source "drivers/power/supply/mediatek/charger/Kconfig"
 endif
 
+config CHARGER_PSC5415E
+	bool "Charger Driver for PSC5415E Charger IC"
+	default n
+
 endif # POWER_SUPPLY

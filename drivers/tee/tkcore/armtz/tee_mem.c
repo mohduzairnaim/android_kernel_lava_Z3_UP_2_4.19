@@ -571,9 +571,9 @@ out_failed:
 #if defined(_DUMP_INFO_ALLOCATOR) && (_DUMP_INFO_ALLOCATOR > 1)
 	tee_shm_pool_dump(dev, pool, false);
 #endif
-
-	pr_warn("shm_pool_free failed: paddr=0x%lx not found\n",
-		paddr);
+	pr_err(
+		"< %s() FAILED, pAddr=0x%p not found\n",
+		__func__, (void *) paddr);
 	return -EINVAL;
 }
 

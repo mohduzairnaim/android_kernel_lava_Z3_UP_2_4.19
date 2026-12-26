@@ -25,17 +25,12 @@ struct tee_rpc_bf;
 struct tee_tz {
 	bool started;
 	struct tee *tee;
-
 	unsigned long shm_paddr;
 	void *shm_vaddr;
-	bool shm_cached;
 	struct shm_pool *shm_pool;
-
-	void *log_buffer;
-	size_t log_buffer_size;
-
+	void *tz_outer_cache_mutex;
 	struct tee_rpc_bf *rpc_buffers;
-
+	bool shm_cached;
 	struct tee_wait_queue_private wait_queue;
 };
 

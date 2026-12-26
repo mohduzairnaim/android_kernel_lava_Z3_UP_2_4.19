@@ -1,6 +1,12 @@
 config SND_SOC_MEDIATEK
 	tristate
 
+config SND_SOC_AW87XXX
+	bool "SoC Audio for awinic AW87xxx Smart K PA"
+	depends on I2C
+	help
+	  Enables support for awinic AW87xxx Smart K PA.
+
 config SND_SOC_AW87519
 	bool "SoC Audio for awinic AW87519 Smart K PA"
 	depends on I2C

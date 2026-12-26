@@ -72,7 +72,6 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 #include "rgx_heaps.h"
 #if defined(__KERNEL__)
-#include "srvcore.h"
 #include "pvrsrv.h"
 #include "rgxdefs_km.h"
 #include "rgx_bvnc_defs_km.h"
@@ -83,7 +82,6 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 #include "linux/kernel.h"
 #endif
 #else
-#include "srvcore_intern.h"
 #include "rgxdefs.h"
 #endif
 
@@ -306,7 +304,7 @@ DeviceMemChangeSparse(DEVMEM_MEMDESC *psMemDesc,
 	IMG_HANDLE hPMR;
 	IMG_HANDLE hSrvDevMemHeap;
 	POS_LOCK hLock;
-	IMG_HANDLE hReservation;
+	IMG_DEV_VIRTADDR sDevVAddr;
 	IMG_CPU_VIRTADDR pvCpuVAddr;
 	DEVMEM_PROPERTIES_T uiProperties;
 
@@ -319,7 +317,7 @@ DeviceMemChangeSparse(DEVMEM_MEMDESC *psMemDesc,
 	hDevConnection = psImport->hDevConnection;
 	hPMR = psImport->hPMR;
 	hLock = psImport->hLock;
-	hReservation = psImport->sDeviceImport.hReservation;
+	sDevVAddr = psImport->sDeviceImport.sDevVAddr;
 	pvCpuVAddr = psImport->sCPUImport.pvCPUVAddr;
 
 	if (NULL == hDevConnection)
@@ -334,7 +332,7 @@ DeviceMemChangeSparse(DEVMEM_MEMDESC *psMemDesc,
 		goto e0;
 	}
 
-	if ((uiSparseFlags & SPARSE_RESIZE_BOTH) && (hReservation == LACK_OF_RESERVATION_POISON))
+	if ((uiSparseFlags & SPARSE_RESIZE_BOTH) && (0 == sDevVAddr.uiAddr))
 	{
 		PVR_DPF((PVR_DBG_ERROR, "%s: Invalid Device Virtual Map", __func__));
 		goto e0;
@@ -378,44 +376,21 @@ DeviceMemChangeSparse(DEVMEM_MEMDESC *psMemDesc,
 	}
 #endif
 
-	/* If we got here the validation check above for hReservation was successful
-	 * meaning the memdesc must have been mapped. Therefore the psHeap is also
-	 * valid. */
-	PVR_ASSERT(psImport->sDeviceImport.psHeap != NULL);
-
 	hSrvDevMemHeap = psImport->sDeviceImport.psHeap->hDevMemServerHeap;
 
 	OSLockAcquire(hLock);
 
-	eError = BridgeChangeSparseMem2(GetBridgeHandle(hDevConnection),
-	                               hSrvDevMemHeap,
-	                               hPMR,
-	                               ui32AllocPageCount,
-	                               paui32AllocPageIndices,
-	                               ui32FreePageCount,
-	                               pauiFreePageIndices,
-	                               uiSparseFlags,
-	                               hReservation,
-	                               (IMG_UINT64) ((uintptr_t) pvCpuVAddr));
-	if (eError == PVRSRV_ERROR_BRIDGE_CALL_FAILED)
-	{
-		/* Try the original bridge function */
-		IMG_DEV_VIRTADDR sDevVAddr = psImport->sDeviceImport.sDevVAddr;
-		PVR_ASSERT(sDevVAddr.uiAddr != 0);
-
-		eError = BridgeChangeSparseMem(GetBridgeHandle(hDevConnection),
-	                               hSrvDevMemHeap,
-	                               hPMR,
-	                               ui32AllocPageCount,
-	                               paui32AllocPageIndices,
-	                               ui32FreePageCount,
-	                               pauiFreePageIndices,
-	                               uiSparseFlags,
-	                               psImport->uiFlags,
-	                               sDevVAddr,
-	                               (IMG_UINT64) ((uintptr_t) pvCpuVAddr));
-
-	}
+	eError = BridgeChangeSparseMem(GetBridgeHandle(hDevConnection),
+			hSrvDevMemHeap,
+			hPMR,
+			ui32AllocPageCount,
+			paui32AllocPageIndices,
+			ui32FreePageCount,
+			pauiFreePageIndices,
+			uiSparseFlags,
+			psImport->uiFlags,
+			sDevVAddr,
+			(IMG_UINT64)((uintptr_t)pvCpuVAddr));
 
 	OSLockRelease(hLock);
 
@@ -901,10 +876,8 @@ DevmemDestroyContext(DEVMEM_CONTEXT *psCtx)
 		goto e1;
 	}
 
-	eError = DestroyServerResource(psCtx->hDevConnection,
-	                               NULL,
-	                               BridgeDevmemIntCtxDestroy,
-	                               psCtx->hDevMemServerContext);
+	eError = BridgeDevmemIntCtxDestroy(GetBridgeHandle(psCtx->hDevConnection),
+			psCtx->hDevMemServerContext);
 	if (bDoCheck && eError != PVRSRV_OK)
 	{
 		PVR_DPF((PVR_DBG_ERROR,
@@ -1303,11 +1276,8 @@ DevmemDestroyHeap(DEVMEM_HEAP *psHeap)
 		}
 	}
 
-	eError = DestroyServerResource(psHeap->psCtx->hDevConnection,
-	                               NULL,
-	                               BridgeDevmemIntHeapDestroy,
-	                               psHeap->hDevMemServerHeap);
-
+	eError = BridgeDevmemIntHeapDestroy(GetBridgeHandle(psHeap->psCtx->hDevConnection),
+			psHeap->hDevMemServerHeap);
 #if defined(PVRSRV_FORCE_UNLOAD_IF_BAD_STATE)
 	if (bDoCheck)
 #endif
@@ -1879,10 +1849,7 @@ IMG_INTERNAL PVRSRV_ERROR
 DevmemUnmakeLocalImportHandle(SHARED_DEV_CONNECTION hDevConnection,
 		IMG_HANDLE hLocalImportHandle)
 {
-	return DestroyServerResource(hDevConnection,
-	                             NULL,
-	                             BridgePMRUnmakeLocalImportHandle,
-	                             hLocalImportHandle);
+	return BridgePMRUnmakeLocalImportHandle(GetBridgeHandle(hDevConnection), hLocalImportHandle);
 }
 
 /*****************************************************************************
@@ -1949,10 +1916,8 @@ _Mapping_Unexport(DEVMEM_IMPORT *psImport,
 
 	PVR_ASSERT (psImport != NULL);
 
-	eError = DestroyServerResource(psImport->hDevConnection,
-	                               NULL,
-	                               BridgePMRUnexportPMR,
-	                               hPMRExportHandle);
+	eError = BridgePMRUnexportPMR(GetBridgeHandle(psImport->hDevConnection),
+			hPMRExportHandle);
 	PVR_ASSERT(eError == PVRSRV_OK);
 }
 

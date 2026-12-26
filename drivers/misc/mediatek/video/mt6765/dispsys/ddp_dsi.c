@@ -542,7 +542,7 @@ static enum DSI_STATUS DSI_Reset(enum DISP_MODULE_ENUM module,
 	return DSI_STATUS_OK;
 }
 
-static enum DSI_STATUS DPHY_Reset(enum DISP_MODULE_ENUM module,
+static enum DSI_STATUS __maybe_unused DPHY_Reset(enum DISP_MODULE_ENUM module,
 				 struct cmdqRecStruct *cmdq)
 {
 	int i = 0;
@@ -4568,14 +4568,13 @@ int DSI_Send_ROI(enum DISP_MODULE_ENUM module, void *handle, unsigned int x,
 
 static void lcm_set_reset_pin(UINT32 value)
 {
-	if (!_is_lcm_cmd_mode(DISP_MODULE_DSI0)) {
-		DSI_OUTREG32(NULL, DISP_REG_CONFIG_MMSYS_LCM_RST_B, value);
-	} else {
-		if (value)
-			disp_dts_gpio_select_state(DTS_GPIO_STATE_LCM_RST_OUT1);
-		else
-			disp_dts_gpio_select_state(DTS_GPIO_STATE_LCM_RST_OUT0);
-	}
+	long ret;
+
+	if (value)
+		ret = disp_dts_gpio_select_state(DTS_GPIO_STATE_LCM_RST_OUT1);
+	else
+		ret = disp_dts_gpio_select_state(DTS_GPIO_STATE_LCM_RST_OUT0);
+	pr_info("[UZDISP] lcm_set_reset_pin=%u ret=%ld\n", value, ret);
 }
 
 static void lcm1_set_reset_pin(UINT32 value)
@@ -4764,6 +4763,23 @@ long lcd_enp_bias_setting(unsigned int value)
 {
 	long ret = 0;
 
+	if (value)
+		ret = disp_dts_gpio_select_state(DTS_GPIO_STATE_LCD_BIAS_ENP1);
+	else
+		ret = disp_dts_gpio_select_state(DTS_GPIO_STATE_LCD_BIAS_ENP0);
+	pr_info("[UZDISP] lcd_enp=%u ret=%ld\n", value, ret);
+	return ret;
+}
+
+long lcd_enn_bias_setting(unsigned int value)
+{
+	long ret = 0;
+
+	if (value)
+		ret = disp_dts_gpio_select_state(DTS_GPIO_STATE_LCD_BIAS_ENN1);
+	else
+		ret = disp_dts_gpio_select_state(DTS_GPIO_STATE_LCD_BIAS_ENN0);
+	pr_info("[UZDISP] lcd_enn=%u ret=%ld\n", value, ret);
 	return ret;
 }
 
@@ -4898,6 +4914,7 @@ int ddp_dsi_set_lcm_utils(enum DISP_MODULE_ENUM module,
 		(int (*)(unsigned int, unsigned char))mt_set_gpio_pull_enable;
 #else
 	utils->set_gpio_lcd_enp_bias = lcd_enp_bias_setting;
+	utils->set_gpio_lcd_enn_bias = lcd_enn_bias_setting;
 #endif
 #endif
 
@@ -6103,7 +6120,8 @@ int ddp_dsi_power_on(enum DISP_MODULE_ENUM module, void *cmdq_handle)
 		ddp_clk_prepare_enable(CLK_DSI0_IF_CLK);
 	}
 
-	DPHY_Reset(module, cmdq_handle);
+	/* Match 1B_R_Kernel / stock 4.19.127: no DPHY_Reset before DSI_exit_ULPS */
+	/* DPHY_Reset(module, cmdq_handle); */
 	/* DSI_RestoreRegisters(module, NULL); */
 	if (atomic_read(&dsi_idle_flg) == 0)
 		DSI_exit_ULPS(module);

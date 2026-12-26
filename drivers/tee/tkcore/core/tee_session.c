@@ -94,10 +94,10 @@ static int tee_session_open_be(struct tee_session *sess,
 	struct tee *tee;
 	struct tee_cmd cmd;
 
-	if (WARN_ON(!sess || !sess->ctx || !sess->ctx->tee))
-		return -EINVAL;
+	WARN_ON(!sess || !sess->ctx || !sess->ctx->tee);
 
 	tee = sess->ctx->tee;
+
 
 	sess->sessid = 0;
 	ret = _init_tee_cmd(sess, cmd_io, &cmd);
@@ -155,8 +155,7 @@ static int tee_session_close_be(struct tee_session *sess)
 	int ret = -EINVAL;
 	struct tee *tee;
 
-	if (WARN_ON(!sess || !sess->ctx || !sess->ctx->tee))
-		return -1;
+	WARN_ON(!sess || !sess->ctx || !sess->ctx->tee);
 
 	tee = sess->ctx->tee;
 
@@ -388,10 +387,10 @@ struct tee_session *tee_session_create_and_open(struct tee_context *ctx,
 	struct tee_session *sess;
 	struct tee *tee;
 
-	if (WARN_ON(!ctx->tee))
-		return NULL;
+	WARN_ON(!ctx->tee);
 
 	tee = ctx->tee;
+
 	ret = tee_get(tee);
 	if (ret)
 		return ERR_PTR(-EBUSY);
@@ -437,8 +436,8 @@ int tee_session_create_fd(struct tee_context *ctx, struct tee_cmd_io *cmd_io)
 
 	(void) tee;
 
-	if (WARN_ON(cmd_io->fd_sess > 0))
-		return -EINVAL;
+	WARN_ON(cmd_io->fd_sess > 0);
+
 
 	sess = tee_session_create_and_open(ctx, cmd_io);
 	if (IS_ERR_OR_NULL(sess)) {

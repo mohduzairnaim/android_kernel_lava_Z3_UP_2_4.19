@@ -150,20 +150,20 @@ void tpd_gpio_as_int(int pin)
 {
 	mutex_lock(&tpd_set_gpio_mutex);
 	TPD_DEBUG("[tpd] %s\n", __func__);
-	if (pin == 1)
+	if (pin == 1 && !IS_ERR_OR_NULL(pinctrl1) && !IS_ERR_OR_NULL(eint_as_int))
 		pinctrl_select_state(pinctrl1, eint_as_int);
 	mutex_unlock(&tpd_set_gpio_mutex);
 }
 
 void tpd_gpio_output(int pin, int level)
 {
+	struct pinctrl_state *st;
 	mutex_lock(&tpd_set_gpio_mutex);
 	TPD_DEBUG("%s pin = %d, level = %d\n", __func__, pin, level);
 	if (pin == 1) {
-		if (level)
-			pinctrl_select_state(pinctrl1, eint_output1);
-		else
-			pinctrl_select_state(pinctrl1, eint_output0);
+		st = level ? eint_output1 : eint_output0;
+		if (!IS_ERR_OR_NULL(pinctrl1) && !IS_ERR_OR_NULL(st))
+			pinctrl_select_state(pinctrl1, st);
 	} else {
 		if (tpd_dts_data.tpd_use_ext_gpio) {
 #ifdef CONFIG_MTK_MT6306_GPIO_SUPPORT
@@ -173,10 +173,9 @@ void tpd_gpio_output(int pin, int level)
 				tpd_dts_data.rst_ext_gpio_num, level);
 #endif
 		} else {
-			if (level)
-				pinctrl_select_state(pinctrl1, rst_output1);
-			else
-				pinctrl_select_state(pinctrl1, rst_output0);
+			st = level ? rst_output1 : rst_output0;
+			if (!IS_ERR_OR_NULL(pinctrl1) && !IS_ERR_OR_NULL(st))
+				pinctrl_select_state(pinctrl1, st);
 		}
 	}
 	mutex_unlock(&tpd_set_gpio_mutex);
@@ -636,10 +635,10 @@ static int tpd_probe(struct platform_device *pdev)
 #endif
 	}
 
-	if (2560 == TPD_RES_X)
+	if (2560 == TPD_RES_X && 1600 == TPD_RES_Y) {
 		TPD_RES_X = 2048;
-	if (1600 == TPD_RES_Y)
 		TPD_RES_Y = 1536;
+	}
 	pr_debug("mtk_tpd: TPD_RES_X = %lu, TPD_RES_Y = %lu\n",
 		TPD_RES_X, TPD_RES_Y);
 
@@ -761,10 +760,28 @@ static void tpd_init_work_callback(struct work_struct *work)
 	if (platform_driver_register(&tpd_driver) != 0)
 		TPD_DMESG("unable to register touch panel driver.\n");
 }
+extern char mtk_lcm_name[];
+extern int ili988x_driver_init(void);
+extern int ft8006_driver_init(void);
+extern int32_t nvt_driver_init(void);
+
 static int __init tpd_device_init(void)
 {
 	int res = 0;
+	const char *panel_src = mtk_lcm_name;
+	char *p;
 	pr_info("[%s-%s-%d]\n", __FILE__, __func__, __LINE__);
+	p = strstr(saved_command_line, "android.panelname=");
+	if ((!panel_src || !panel_src[0]) && p)
+		panel_src = p + 18;
+	pr_info("[UZTP] panel_src=%s\n", panel_src ? panel_src : "(null)");
+	if (panel_src && strstr(panel_src, "ili9882")) {
+		ili988x_driver_init();
+	} else if (panel_src && strstr(panel_src, "ft8006")) {
+		ft8006_driver_init();
+	} else if (panel_src && strstr(panel_src, "nt36525b")) {
+		nvt_driver_init();
+	}
 	tpd_init_workqueue = create_singlethread_workqueue("mtk-tpd");
 	INIT_WORK(&tpd_init_work, tpd_init_work_callback);
 

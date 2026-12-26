@@ -423,7 +423,7 @@ static vm_fault_t __tee_ns_shm_vma_fault(struct vm_fault *vmf)
 	struct page *page;
 
 	if (vmf->pgoff >= shm->ns.nr_pages)
-		return VM_FAULT_SIGBUS;
+		return VM_FAULT_ERROR;
 
 	page = shm->ns.pages[vmf->pgoff];
 	get_page(page);

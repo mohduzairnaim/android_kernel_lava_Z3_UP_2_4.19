@@ -56,27 +56,11 @@ struct tee_stats_entry {
 #define TEE_STATS_SESSION_IDX	1
 #define TEE_STATS_SHM_IDX		2
 
-struct tee_version {
-	uint32_t maj;
-	uint32_t mid;
-	uint32_t min;
-};
-
-struct tee_log {
-	void *buffer;
-	size_t length;
-	int irq;
-};
-
 #define TEE_MAX_TEE_DEV_NAME (64)
 struct tee {
 	struct klist_node node;
 	char name[TEE_MAX_TEE_DEV_NAME];
 	int id;
-
-	struct tee_version version;
-	struct tee_log log;
-
 	void *priv;
 	const struct tee_ops *ops;
 	struct device *dev;
@@ -86,14 +70,13 @@ struct tee {
 	atomic_t refcount;
 	int max_refcount;
 	struct tee_stats_entry stats[3];
-
 	struct list_head list_ctx;
 	struct list_head list_rpc_shm;
 	struct mutex lock;
-
 	unsigned int state;
 	uint32_t shm_flags;	/* supported flags for shm allocation */
 	uint32_t conf;
+	uint32_t test;
 };
 
 #define _DEV(tee) (tee->miscdev.this_device)
@@ -249,7 +232,9 @@ struct tee_ops {
 				  uint32_t flags);
 	void (*free)(struct tee_shm *shm);
 	int (*shm_inc_ref)(struct tee_shm *shm);
+
 	void (*call_tee)(struct smc_param *p);
+	void (*raw_call_tee)(struct smc_param *p);
 };
 
 

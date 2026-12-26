@@ -1380,4 +1380,18 @@ config TOUCHSCREEN_MTK_TOUCH
 
 	  To compile this dirver for used touch IC.
 
+config TOUCHSCREEN_FT8006_INCELL
+	bool "Focaltech FT8006 incell Touchscreen"
+	depends on I2C
+	default n
+
+config TOUCHSCREEN_ILI988X_INCELL
+	bool "ILI988x incell Touchscreen"
+	depends on I2C
+	default n
+
+config TOUCHSCREEN_NT36XXX
+	bool "Novatek NT36xxx incell Touchscreen"
+	default n
+
 endif

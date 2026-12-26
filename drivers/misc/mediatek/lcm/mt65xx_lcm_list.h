@@ -346,6 +346,11 @@ extern struct LCM_DRIVER nt36672c_fhdp_dsi_vdo_auo_cphy_90hz_jdi_lcm_drv;
 extern struct LCM_DRIVER nt36672c_fhdp_dsi_vdo_dsc_txd_boe_lcm_drv;
 extern struct LCM_DRIVER kd070fhfid015_dsi_1200x1920_lcm_drv;
 
+extern struct LCM_DRIVER ili9882h_720x1600_incell_drv;
+extern struct LCM_DRIVER ft8006_720x1600_incell_pd6511_drv;
+extern struct LCM_DRIVER nt36525b_720x1600_incell_drv;
+extern struct LCM_DRIVER nt36525b_720x1600_sc_incell_drv;
+
 #ifdef BUILD_LK
 extern void mdelay(unsigned long msec);
 #endif

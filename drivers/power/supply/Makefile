@@ -138,3 +138,5 @@ obj-$(CONFIG_MTK_ETA6937_SUPPORT)	+= eta6937.o
 ifeq ($(CONFIG_CUSTOM_BATTERY_EXTERNAL_CHANNEL),y)
 	obj-y += k6885v1_64_alpha/
 endif
+
+obj-$(CONFIG_CHARGER_PSC5415E) += psc5415e.o
